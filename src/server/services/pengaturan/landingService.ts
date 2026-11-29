@@ -117,16 +117,27 @@ export async function getPublicLandingContent(): Promise<{
   settings: LandingSettingsData;
   visibleReviews: CustomerReviewItem[];
 }> {
-  const row = await ensureDefaultLandingData();
-  const reviews = await prisma.ulasanPelanggan.findMany({
-    where: { ditampilkan: true },
-    orderBy: [{ urutan: "asc" }, { id: "asc" }],
-  });
+  try {
+    const row = await ensureDefaultLandingData();
+    const reviews = await prisma.ulasanPelanggan.findMany({
+      where: { ditampilkan: true },
+      orderBy: [{ urutan: "asc" }, { id: "asc" }],
+    });
 
-  return {
-    settings: mapSettingsRow(row),
-    visibleReviews: reviews.map(mapReviewRow),
-  };
+    return {
+      settings: mapSettingsRow(row),
+      visibleReviews: reviews.map(mapReviewRow),
+    };
+  } catch (err) {
+    console.error("[landingService] Fallback to default landing content:", err);
+    return {
+      settings: DEFAULT_LANDING_SETTINGS,
+      visibleReviews: DEFAULT_CUSTOMER_REVIEWS.map((rev, idx) => ({
+        id: idx + 1,
+        ...rev,
+      })),
+    };
+  }
 }
 
 export async function getAllCustomerReviews(): Promise<CustomerReviewItem[]> {
