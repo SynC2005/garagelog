@@ -159,6 +159,7 @@ export async function createOrder(data: {
   perkiraanSelesai?: Date;
   catatan?: string;
   jasaIds: number[];
+  customJasa?: { nama: string; harga: number; catatan?: string }[];
   sukuCadang: { sukuCadangId: number; jumlah: number; harga: number }[];
   tahapIds: number[];
 }) {
@@ -172,14 +173,50 @@ export async function createOrder(data: {
       await validateActiveMechanic(tx, targetMontirId);
     }
 
-    // 1. Ambil detail jasa untuk menghitung estimasi
-    const services = await tx.jasa.findMany({
-      where: { id: { in: data.jasaIds } },
+    const customItems = (data.customJasa ?? []).map((item) => {
+      const cleanName = item.nama.trim();
+      const price = Number(item.harga);
+      if (!cleanName) {
+        throw new Error("Nama paket jasa kustom wajib diisi.");
+      }
+      if (!Number.isFinite(price) || price < 0) {
+        throw new Error(`Harga jasa kustom "${cleanName}" tidak valid.`);
+      }
+      return {
+        nama: cleanName,
+        harga: Math.round(price),
+        catatan: item.catatan?.trim() || null,
+      };
     });
 
-    const subtotalJasa = services.reduce((sum, j) => sum + Number(j.harga_dasar), 0);
-    const subtotalPart = data.sukuCadang.reduce((sum, p) => sum + p.harga * p.jumlah, 0);
-    const totalEstimasi = subtotalJasa + subtotalPart;
+    // 1. Ambil detail jasa katalog untuk menghitung estimasi
+    const services =
+      data.jasaIds.length > 0
+        ? await tx.jasa.findMany({
+            where: { id: { in: data.jasaIds } },
+          })
+        : [];
+
+    if (
+      services.length === 0 &&
+      customItems.length === 0 &&
+      data.sukuCadang.length === 0
+    ) {
+      throw new Error(
+        "Pilih minimal satu layanan jasa, jasa kustom, atau suku cadang untuk pesanan ini."
+      );
+    }
+
+    const subtotalCatalogJasa = services.reduce(
+      (sum, j) => sum + Number(j.harga_dasar),
+      0
+    );
+    const subtotalCustomJasa = customItems.reduce((sum, cj) => sum + cj.harga, 0);
+    const subtotalPart = data.sukuCadang.reduce(
+      (sum, p) => sum + p.harga * p.jumlah,
+      0
+    );
+    const totalEstimasi = subtotalCatalogJasa + subtotalCustomJasa + subtotalPart;
 
     // 2. Buat record Pesanan utama
     const kodePesanan = generateOrderCode();
@@ -203,15 +240,27 @@ export async function createOrder(data: {
       `;
     }
 
-    // 3. Tambahkan item jasa
-    if (services.length > 0) {
+    // 3. Tambahkan item jasa (katalog + jasa kustom pelanggan)
+    const itemJasaPayload = [
+      ...services.map((s) => ({
+        pesananId: order.id,
+        jasaId: s.id,
+        nama_kustom: null as string | null,
+        harga: s.harga_dasar,
+        catatan: data.catatan ?? null,
+      })),
+      ...customItems.map((cj) => ({
+        pesananId: order.id,
+        jasaId: null as number | null,
+        nama_kustom: cj.nama,
+        harga: cj.harga,
+        catatan: cj.catatan ?? data.catatan ?? null,
+      })),
+    ];
+
+    if (itemJasaPayload.length > 0) {
       await tx.itemJasa.createMany({
-        data: services.map((s) => ({
-          pesananId: order.id,
-          jasaId: s.id,
-          harga: s.harga_dasar,
-          catatan: data.catatan,
-        })),
+        data: itemJasaPayload,
       });
     }
 

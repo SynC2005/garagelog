@@ -117,7 +117,7 @@ export function PesananWrapper({
       nopol: o.kendaraan?.nomor_polisi || "-",
       modifikasi:
         o.itemJasa
-          ?.map((j: any) => j.jasa?.nama)
+          ?.map((j: any) => j.jasa?.nama ?? j.nama_kustom)
           .filter(Boolean)
           .join(", ") || "Kustom Standar",
       status: o.status,

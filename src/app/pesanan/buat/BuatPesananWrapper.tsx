@@ -46,6 +46,10 @@ import type {
   QuickCreatedVehicle,
 } from "@/server/api/pelanggan/pelangganApi";
 import { QuickCustomerVehicleDialogs } from "./QuickCustomerVehicleDialogs";
+import {
+  QuickCustomServiceDialog,
+  type CustomOrderServiceDraft,
+} from "./QuickCustomServiceDialog";
 import type { FeatureCode } from "@/lib/rbac";
 import type { PeranUser } from "@prisma/client";
 
@@ -161,6 +165,19 @@ export function BuatPesananWrapper({
   const [selectedServices, setSelectedServices] = React.useState<number[]>(
     servicesCatalog.slice(0, 2).map((s) => s.id)
   );
+  const [customServices, setCustomServices] = React.useState<
+    CustomOrderServiceDraft[]
+  >([]);
+  const [showCustomServiceDialog, setShowCustomServiceDialog] =
+    React.useState(false);
+
+  const handleAddCustomService = (item: CustomOrderServiceDraft) => {
+    setCustomServices((prev) => [...prev, item]);
+  };
+
+  const handleRemoveCustomService = (tempId: string) => {
+    setCustomServices((prev) => prev.filter((item) => item.tempId !== tempId));
+  };
 
   const [orderParts, setOrderParts] = React.useState<
     { sukuCadangId: number; nama: string; jumlah: number; harga: number }[]
@@ -231,10 +248,17 @@ export function BuatPesananWrapper({
     );
   };
 
-  const subtotalJasa = selectedServices.reduce((sum, sId) => {
+  const subtotalCatalogJasa = selectedServices.reduce((sum, sId) => {
     const s = servicesCatalog.find((item) => item.id === sId);
     return sum + (s?.harga_dasar || 0);
   }, 0);
+
+  const subtotalCustomJasa = customServices.reduce(
+    (sum, item) => sum + item.harga,
+    0
+  );
+
+  const subtotalJasa = subtotalCatalogJasa + subtotalCustomJasa;
 
   const subtotalParts = orderParts.reduce(
     (sum, p) => sum + p.harga * p.jumlah,
@@ -257,9 +281,13 @@ export function BuatPesananWrapper({
       );
       return;
     }
-    if (selectedServices.length === 0 && orderParts.length === 0) {
+    if (
+      selectedServices.length === 0 &&
+      customServices.length === 0 &&
+      orderParts.length === 0
+    ) {
       setErrorMessage(
-        "Pilih minimal satu layanan jasa atau satu suku cadang untuk pesanan ini."
+        "Pilih minimal satu layanan jasa, jasa kustom, atau suku cadang untuk pesanan ini."
       );
       return;
     }
@@ -283,6 +311,11 @@ export function BuatPesananWrapper({
       perkiraanSelesai: perkiraanSelesai,
       catatan: catatan.trim(),
       jasaIds: selectedServices,
+      customJasa: customServices.map((cs) => ({
+        nama: cs.nama,
+        harga: cs.harga,
+        catatan: cs.catatan,
+      })),
       sukuCadang: orderParts.map((p) => ({
         sukuCadangId: p.sukuCadangId,
         jumlah: p.jumlah,
@@ -460,11 +493,23 @@ export function BuatPesananWrapper({
 
           {/* 2. Paket Modifikasi / Layanan Jasa */}
           <Card className="py-0 gap-0">
-            <CardHeader className="p-4 sm:p-5 border-b border-border flex flex-row items-center gap-2 space-y-0">
-              <Wrench className="size-4 text-primary" aria-hidden="true" />
-              <CardTitle className="text-base font-semibold">
-                2. Paket Jasa &amp; Pengerjaan Modifikasi
-              </CardTitle>
+            <CardHeader className="p-4 sm:p-5 border-b border-border flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <div className="flex items-center gap-2">
+                <Wrench className="size-4 text-primary" aria-hidden="true" />
+                <CardTitle className="text-base font-semibold">
+                  2. Paket Jasa &amp; Pengerjaan Modifikasi
+                </CardTitle>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setShowCustomServiceDialog(true)}
+                className="h-7 text-[11px] gap-1 shrink-0"
+              >
+                <Plus className="size-3" aria-hidden="true" />
+                <span>Jasa Kustom</span>
+              </Button>
             </CardHeader>
             <CardContent className="p-5 text-xs">
               <div className="divide-y divide-border">
@@ -499,6 +544,56 @@ export function BuatPesananWrapper({
                   );
                 })}
               </div>
+
+              {customServices.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-border space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Paket Jasa Kustom (Request Pelanggan)
+                  </p>
+                  <div className="divide-y divide-border rounded-md border border-border bg-muted/30">
+                    {customServices.map((cs) => (
+                      <div
+                        key={cs.tempId}
+                        className="py-2.5 px-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-foreground">
+                              {cs.nama}
+                            </span>
+                            <Badge
+                              variant="secondary"
+                              className="text-[10px] px-1.5 py-0"
+                            >
+                              Kustom
+                            </Badge>
+                          </div>
+                          {cs.catatan && (
+                            <span className="text-[11px] text-muted-foreground block">
+                              Catatan: {cs.catatan}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-bold tabular-nums text-foreground">
+                            {formatCurrency(cs.harga)}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => handleRemoveCustomService(cs.tempId)}
+                            className="text-destructive hover:text-destructive"
+                            aria-label={`Hapus jasa kustom ${cs.nama}`}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -651,7 +746,10 @@ export function BuatPesananWrapper({
             <CardContent className="p-5 space-y-4 text-xs">
               <div className="space-y-2">
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Subtotal Jasa ({selectedServices.length} item)</span>
+                  <span>
+                    Subtotal Jasa (
+                    {selectedServices.length + customServices.length} item)
+                  </span>
                   <span className="font-semibold tabular-nums text-foreground">
                     {formatCurrency(subtotalJasa)}
                   </span>
@@ -752,6 +850,12 @@ export function BuatPesananWrapper({
           onVehicleCreated={handleVehicleCreated}
         />
       )}
+
+      <QuickCustomServiceDialog
+        open={showCustomServiceDialog}
+        onOpenChange={setShowCustomServiceDialog}
+        onAddCustomService={handleAddCustomService}
+      />
     </StaffLayout>
   );
 }

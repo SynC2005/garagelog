@@ -417,25 +417,45 @@ export function DetailPesananWrapper({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {order.itemJasa.map((ij: any) => (
-                    <TableRow key={`jasa-${ij.id}`}>
-                      <TableCell className="px-4 py-2.5 font-medium text-foreground">
-                        {ij.jasa?.nama}
-                      </TableCell>
-                      <TableCell className="px-4 py-2.5 text-muted-foreground">
-                        Jasa
-                      </TableCell>
-                      <TableCell className="px-4 py-2.5 text-center font-mono tabular-nums">
-                        1
-                      </TableCell>
-                      <TableCell className="px-4 py-2.5 text-right tabular-nums">
-                        {formatCurrency(ij.harga)}
-                      </TableCell>
-                      <TableCell className="px-4 py-2.5 text-right font-bold tabular-nums">
-                        {formatCurrency(ij.harga)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {order.itemJasa.map((ij: any) => {
+                    const isCustom = !ij.jasaId;
+                    const serviceName =
+                      ij.jasa?.nama ?? ij.nama_kustom ?? "Jasa Kustom";
+                    return (
+                      <TableRow key={`jasa-${ij.id}`}>
+                        <TableCell className="px-4 py-2.5 font-medium text-foreground">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{serviceName}</span>
+                            {isCustom && (
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] px-1.5 py-0"
+                              >
+                                Kustom
+                              </Badge>
+                            )}
+                          </div>
+                          {isCustom && ij.catatan && (
+                            <p className="text-[11px] font-normal text-muted-foreground mt-0.5">
+                              {ij.catatan}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-muted-foreground">
+                          {isCustom ? "Jasa Kustom" : "Jasa"}
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-center font-mono tabular-nums">
+                          1
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-right tabular-nums">
+                          {formatCurrency(ij.harga)}
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-right font-bold tabular-nums">
+                          {formatCurrency(ij.harga)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                   {order.itemSukuCadang.map((ic: any) => (
                     <TableRow key={`part-${ic.id}`}>
                       <TableCell className="px-4 py-2.5 font-medium text-foreground">

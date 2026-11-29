@@ -91,7 +91,7 @@ export function TugasWrapper({
       nopol: t.kendaraan?.nomor_polisi || "-",
       jasa:
         t.itemJasa
-          ?.map((j: any) => j.jasa?.nama)
+          ?.map((j: any) => j.jasa?.nama ?? j.nama_kustom)
           .filter(Boolean)
           .join(", ") || "Modifikasi Kustom",
       tahapSaatIni:

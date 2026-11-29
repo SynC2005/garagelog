@@ -108,7 +108,9 @@ export async function getPublicTracking(kodePesanan: string) {
       tahun: order.kendaraan.tahun,
       nomorPolisi: order.kendaraan.nomor_polisi,
     },
-    daftarModifikasi: order.itemJasa.map((ij) => ij.jasa.nama),
+    daftarModifikasi: order.itemJasa
+      .map((ij) => ij.jasa?.nama ?? ij.nama_kustom ?? "Jasa Kustom")
+      .filter(Boolean),
     tahapan: order.tahapan.map((t) => ({
       id: t.id,
       nama: t.nama,

@@ -10,8 +10,25 @@ import {
 } from "@/server/services/pesanan/pesananService";
 import { requireActionPermission } from "@/server/services/auth/rbacService";
 import { serializeDecimals } from "@/utils/serialize";
+import { z } from "zod";
 import { ApiResponse } from "@/types/api";
 import { MetodePembayaran } from "@prisma/client";
+
+const customOrderServiceSchema = z.object({
+  nama: z
+    .string()
+    .trim()
+    .min(1, "Nama paket jasa kustom wajib diisi.")
+    .max(150, "Nama paket jasa kustom maksimal 150 karakter."),
+  harga: z.number().min(0, "Harga jasa kustom tidak boleh negatif."),
+  catatan: z.string().trim().max(300).optional(),
+});
+
+export interface CustomOrderServiceInput {
+  nama: string;
+  harga: number;
+  catatan?: string;
+}
 
 export async function createOrderAction(data: {
   pelangganId: number;
@@ -21,13 +38,19 @@ export async function createOrderAction(data: {
   perkiraanSelesai?: string;
   catatan?: string;
   jasaIds: number[];
+  customJasa?: CustomOrderServiceInput[];
   sukuCadang: { sukuCadangId: number; jumlah: number; harga: number }[];
   tahapIds: number[];
 }): Promise<ApiResponse<any>> {
   try {
     const actor = await requireActionPermission("pesanan", "kelola");
+    const parsedCustomJasa = z
+      .array(customOrderServiceSchema)
+      .optional()
+      .parse(data.customJasa);
     const order = await createOrder({
       ...data,
+      customJasa: parsedCustomJasa,
       dibuatOlehId: actor.id,
       perkiraanSelesai: data.perkiraanSelesai
         ? new Date(data.perkiraanSelesai)

@@ -25,7 +25,8 @@ export function NotaWrapper({ order }: NotaWrapperProps) {
   const tanggal = formatDate(order.created_at);
 
   const jasaList = order.itemJasa.map((j: any) => ({
-    nama: j.jasa?.nama || "Layanan Jasa",
+    nama: j.jasa?.nama ?? j.nama_kustom ?? "Layanan Jasa Kustom",
+    isCustom: !j.jasaId,
     harga: j.harga,
   }));
 
@@ -171,7 +172,7 @@ export function NotaWrapper({ order }: NotaWrapperProps) {
                   className="border-slate-100 hover:bg-transparent"
                 >
                   <TableCell className="py-2.5 px-0 font-medium text-slate-900">
-                    {j.nama} (Jasa)
+                    {j.nama} ({j.isCustom ? "Jasa Kustom" : "Jasa"})
                   </TableCell>
                   <TableCell className="py-2.5 px-0 text-center font-mono tabular-nums text-slate-700">
                     1

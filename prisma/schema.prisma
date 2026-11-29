@@ -121,15 +121,17 @@ model BahanJasa {
 }
 
 model ItemJasa {
-  id        Int      @id @default(autoincrement())
-  pesananId Int
-  pesanan   Pesanan  @relation(fields: [pesananId], references: [id], onDelete: Cascade)
-  jasaId    Int
-  jasa      Jasa     @relation(fields: [jasaId], references: [id])
-  harga     Decimal  @db.Decimal(12, 2)
-  catatan   String?
-  waktu     DateTime @default(now())
+  id          Int      @id @default(autoincrement())
+  pesananId   Int
+  pesanan     Pesanan  @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+  jasaId      Int?
+  jasa        Jasa?    @relation(fields: [jasaId], references: [id], onDelete: SetNull)
+  nama_kustom String?
+  harga       Decimal  @db.Decimal(12, 2)
+  catatan     String?
+  waktu       DateTime @default(now())
 
+  @@index([jasaId])
   @@map("item_jasa")
 }
 
