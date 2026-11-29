@@ -41,6 +41,11 @@ import {
 } from "@/components/ui/table";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { createOrderAction } from "@/server/api/pesanan/pesananApi";
+import type {
+  QuickCreatedCustomer,
+  QuickCreatedVehicle,
+} from "@/server/api/pelanggan/pelangganApi";
+import { QuickCustomerVehicleDialogs } from "./QuickCustomerVehicleDialogs";
 import type { FeatureCode } from "@/lib/rbac";
 import type { PeranUser } from "@prisma/client";
 
@@ -90,6 +95,7 @@ interface BuatPesananWrapperProps {
   sparePartsCatalog: SparePartItem[];
   stageTemplates: StageTemplateItem[];
   mechanics?: MechanicOption[];
+  canManageCustomer?: boolean;
   activeStaff?: { nama: string; peran: PeranUser };
   allowedFeatures?: Partial<Record<FeatureCode, boolean>>;
 }
@@ -100,29 +106,56 @@ export function BuatPesananWrapper({
   sparePartsCatalog,
   stageTemplates,
   mechanics = [],
+  canManageCustomer = true,
   activeStaff,
   allowedFeatures,
 }: BuatPesananWrapperProps) {
   const router = useRouter();
 
+  const [customerList, setCustomerList] =
+    React.useState<CustomerWithVehicles[]>(customers);
   const [selectedCustomerId, setSelectedCustomerId] = React.useState<number>(
     customers.length > 0 ? customers[0].id : 0
   );
-  const currentCustomer = customers.find((c) => c.id === selectedCustomerId);
+  const currentCustomer = customerList.find((c) => c.id === selectedCustomerId);
 
   const [selectedVehicleId, setSelectedVehicleId] = React.useState<number>(
-    currentCustomer && currentCustomer.kendaraan.length > 0
-      ? currentCustomer.kendaraan[0].id
-      : 0
+    customers[0]?.kendaraan[0]?.id ?? 0
   );
 
-  React.useEffect(() => {
-    if (currentCustomer && currentCustomer.kendaraan.length > 0) {
-      setSelectedVehicleId(currentCustomer.kendaraan[0].id);
-    } else {
-      setSelectedVehicleId(0);
+  const [showNewCustomerDialog, setShowNewCustomerDialog] =
+    React.useState(false);
+  const [showNewVehicleDialog, setShowNewVehicleDialog] = React.useState(false);
+
+  const handleSelectCustomer = (customerId: number) => {
+    setSelectedCustomerId(customerId);
+    const found = customerList.find((c) => c.id === customerId);
+    setSelectedVehicleId(found?.kendaraan[0]?.id ?? 0);
+  };
+
+  const handleCustomerCreated = (created: QuickCreatedCustomer) => {
+    setCustomerList((prev) =>
+      [...prev, created].sort((a, b) => a.nama.localeCompare(b.nama, "id"))
+    );
+    setSelectedCustomerId(created.id);
+    setSelectedVehicleId(created.kendaraan[0]?.id ?? 0);
+  };
+
+  const handleVehicleCreated = (
+    customerId: number,
+    vehicle: QuickCreatedVehicle
+  ) => {
+    setCustomerList((prev) =>
+      prev.map((c) =>
+        c.id === customerId
+          ? { ...c, kendaraan: [...c.kendaraan, vehicle] }
+          : c
+      )
+    );
+    if (customerId === selectedCustomerId) {
+      setSelectedVehicleId(vehicle.id);
     }
-  }, [selectedCustomerId, currentCustomer]);
+  };
 
   const [selectedServices, setSelectedServices] = React.useState<number[]>(
     servicesCatalog.slice(0, 2).map((s) => s.id)
@@ -311,28 +344,77 @@ export function BuatPesananWrapper({
             <CardContent className="p-5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Pilih Pelanggan</Label>
-                  <Select
-                    value={selectedCustomerId ? String(selectedCustomerId) : ""}
-                    onValueChange={(val) => setSelectedCustomerId(Number(val))}
-                  >
-                    <SelectTrigger className="w-full h-9 text-xs">
-                      <SelectValue placeholder="Pilih pelanggan" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {customers.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)}>
-                          {c.nama} ({c.telepon})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex items-center justify-between gap-2 min-h-6">
+                    <Label className="text-xs font-semibold">
+                      Pilih Pelanggan
+                    </Label>
+                    {canManageCustomer && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setShowNewCustomerDialog(true)}
+                        className="h-6 text-[11px] gap-1"
+                      >
+                        <Plus className="size-3" aria-hidden="true" />
+                        <span>Pelanggan Baru</span>
+                      </Button>
+                    )}
+                  </div>
+                  {customerList.length > 0 ? (
+                    <Select
+                      value={selectedCustomerId ? String(selectedCustomerId) : ""}
+                      onValueChange={(val) =>
+                        handleSelectCustomer(Number(val))
+                      }
+                    >
+                      <SelectTrigger className="w-full h-9 text-xs">
+                        <SelectValue placeholder="Pilih pelanggan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {customerList.map((c) => (
+                          <SelectItem key={c.id} value={String(c.id)}>
+                            {c.nama} ({c.telepon})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <div className="p-2.5 border border-dashed border-border rounded-md text-muted-foreground text-[11px] flex items-center justify-between gap-2">
+                      <span>Belum ada data pelanggan.</span>
+                      {canManageCustomer && (
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="xs"
+                          onClick={() => setShowNewCustomerDialog(true)}
+                          className="h-auto p-0 text-[11px] font-semibold"
+                        >
+                          + Tambah Pelanggan
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">
-                    Pilih Kendaraan Motor
-                  </Label>
+                  <div className="flex items-center justify-between gap-2 min-h-6">
+                    <Label className="text-xs font-semibold">
+                      Pilih Kendaraan Motor
+                    </Label>
+                    {canManageCustomer && currentCustomer && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setShowNewVehicleDialog(true)}
+                        className="h-6 text-[11px] gap-1"
+                      >
+                        <Plus className="size-3" aria-hidden="true" />
+                        <span>Motor Baru</span>
+                      </Button>
+                    )}
+                  </div>
                   {currentCustomer && currentCustomer.kendaraan.length > 0 ? (
                     <Select
                       value={selectedVehicleId ? String(selectedVehicleId) : ""}
@@ -350,11 +432,24 @@ export function BuatPesananWrapper({
                       </SelectContent>
                     </Select>
                   ) : (
-                    <div className="p-2.5 border border-dashed border-destructive/40 rounded-md text-destructive text-[11px]">
-                      Belum ada motor terdaftar untuk pelanggan ini.{" "}
-                      <Link href="/pelanggan" className="underline font-bold">
-                        Tambah di Pelanggan &rarr;
-                      </Link>
+                    <div className="p-2.5 border border-dashed border-destructive/40 rounded-md text-destructive text-[11px] flex flex-wrap items-center justify-between gap-2">
+                      <span>Belum ada motor terdaftar untuk pelanggan ini.</span>
+                      {canManageCustomer && currentCustomer ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setShowNewVehicleDialog(true)}
+                          className="h-6 text-[11px] border-destructive/40 text-destructive hover:bg-destructive/10"
+                        >
+                          <Plus className="size-3" aria-hidden="true" />
+                          <span>Tambah Motor</span>
+                        </Button>
+                      ) : (
+                        <Link href="/pelanggan" className="underline font-bold">
+                          Tambah di Pelanggan &rarr;
+                        </Link>
+                      )}
                     </div>
                   )}
                 </div>
@@ -632,6 +727,22 @@ export function BuatPesananWrapper({
           </Card>
         </div>
       </form>
+
+      {canManageCustomer && (
+        <QuickCustomerVehicleDialogs
+          customerDialogOpen={showNewCustomerDialog}
+          onCustomerDialogOpenChange={setShowNewCustomerDialog}
+          vehicleDialogOpen={showNewVehicleDialog}
+          onVehicleDialogOpenChange={setShowNewVehicleDialog}
+          selectedCustomer={
+            currentCustomer
+              ? { id: currentCustomer.id, nama: currentCustomer.nama }
+              : null
+          }
+          onCustomerCreated={handleCustomerCreated}
+          onVehicleCreated={handleVehicleCreated}
+        />
+      )}
     </StaffLayout>
   );
 }

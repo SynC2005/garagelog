@@ -48,11 +48,44 @@ export async function createVehicle(data: {
   return await prisma.kendaraan.create({
     data: {
       pelangganId: data.pelangganId,
-      merek: data.merek,
-      model: data.model,
+      merek: data.merek.trim(),
+      model: data.model.trim(),
       tahun: data.tahun,
-      nomor_polisi: data.nomorPolisi.toUpperCase(),
+      nomor_polisi: data.nomorPolisi.trim().toUpperCase(),
     },
+  });
+}
+
+export async function createCustomerWithVehicle(data: {
+  nama: string;
+  telepon: string;
+  merek: string;
+  model: string;
+  tahun: number;
+  nomorPolisi: string;
+}) {
+  return await prisma.$transaction(async (tx) => {
+    const customer = await tx.pelanggan.create({
+      data: {
+        nama: data.nama.trim(),
+        telepon: data.telepon.trim(),
+      },
+    });
+
+    const vehicle = await tx.kendaraan.create({
+      data: {
+        pelangganId: customer.id,
+        merek: data.merek.trim(),
+        model: data.model.trim(),
+        tahun: data.tahun,
+        nomor_polisi: data.nomorPolisi.trim().toUpperCase(),
+      },
+    });
+
+    return {
+      ...customer,
+      kendaraan: [vehicle],
+    };
   });
 }
 

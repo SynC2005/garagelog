@@ -58,6 +58,7 @@ export default async function BuatPesananPage() {
       sparePartsCatalog={formattedParts}
       stageTemplates={serializeDecimals(stageTemplates)}
       mechanics={mechanics}
+      canManageCustomer={access.permissions.pelanggan.dapat_kelola}
       activeStaff={{ nama: access.user.nama, peran: access.user.peran }}
       allowedFeatures={access.allowedFeatures}
     />
