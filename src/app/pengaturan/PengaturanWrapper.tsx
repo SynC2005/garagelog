@@ -13,9 +13,11 @@ import {
   Save,
   Lock,
   Globe,
+  Percent,
 } from "lucide-react";
 import { toast } from "sonner";
 import { LandingSettingsTab } from "./LandingSettingsTab";
+import { MarginSettingsTab } from "./MarginSettingsTab";
 import { StaffLayout } from "@/components/layout/StaffLayout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +67,7 @@ import {
   type CustomerReviewItem,
   type LandingSettingsData,
 } from "@/lib/landingDefaults";
+import { DEFAULT_MARGIN_PERSEN } from "@/lib/servicePricing";
 import { PeranUser } from "@prisma/client";
 import {
   DEFAULT_ROLE_PERMISSIONS,
@@ -104,6 +107,7 @@ interface PengaturanWrapperProps {
   initialPermissionsList: RolePermissionRecord[];
   initialLandingSettings?: LandingSettingsData;
   initialReviewsList?: CustomerReviewItem[];
+  initialMarginPersen?: number;
   activeStaff?: {
     nama: string;
     peran: PeranUser;
@@ -164,6 +168,7 @@ export function PengaturanWrapper({
   initialPermissionsList,
   initialLandingSettings = DEFAULT_LANDING_SETTINGS,
   initialReviewsList = [],
+  initialMarginPersen = DEFAULT_MARGIN_PERSEN,
   activeStaff,
   allowedFeatures,
   canManage = true,
@@ -594,6 +599,10 @@ export function PengaturanWrapper({
           <TabsTrigger value="landing" className="text-xs sm:text-sm gap-1.5">
             <Globe className="size-3.5" aria-hidden="true" />
             <span>Landing Page</span>
+          </TabsTrigger>
+          <TabsTrigger value="margin" className="text-xs sm:text-sm gap-1.5">
+            <Percent className="size-3.5" aria-hidden="true" />
+            <span>Harga &amp; Margin</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1033,6 +1042,15 @@ export function PengaturanWrapper({
           <LandingSettingsTab
             initialSettings={initialLandingSettings}
             initialReviews={initialReviewsList}
+            canManage={canManage}
+            onNotify={showNotification}
+          />
+        </TabsContent>
+
+        {/* Tab 5: Pengaturan Margin Harga Jasa */}
+        <TabsContent value="margin">
+          <MarginSettingsTab
+            initialMarginPersen={initialMarginPersen}
             canManage={canManage}
             onNotify={showNotification}
           />

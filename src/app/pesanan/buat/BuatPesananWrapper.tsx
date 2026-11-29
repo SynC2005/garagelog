@@ -66,6 +66,7 @@ interface ServiceItem {
   id: number;
   nama: string;
   harga_dasar: number;
+  bahanSummary?: string;
 }
 
 interface SparePartItem {
@@ -474,14 +475,22 @@ export function BuatPesananWrapper({
                       key={service.id}
                       className="py-2.5 px-2 flex items-center justify-between cursor-pointer hover:bg-muted/50 rounded-md transition-colors"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-start gap-3">
                         <Checkbox
                           checked={checked}
                           onCheckedChange={() => toggleService(service.id)}
+                          className="mt-0.5"
                         />
-                        <span className="font-semibold text-foreground">
-                          {service.nama}
-                        </span>
+                        <div className="space-y-0.5">
+                          <span className="font-semibold text-foreground block">
+                            {service.nama}
+                          </span>
+                          {service.bahanSummary && (
+                            <span className="text-[11px] text-muted-foreground block">
+                              Termasuk bahan: {service.bahanSummary}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <span className="font-bold tabular-nums text-foreground">
                         {formatCurrency(service.harga_dasar)}

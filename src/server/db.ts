@@ -17,7 +17,9 @@ const isStaleDevClient =
   (!("hakAksesPeran" in existingPrisma) ||
     !("rateLimitLogin" in existingPrisma) ||
     !("pengaturanLanding" in existingPrisma) ||
-    !("ulasanPelanggan" in existingPrisma));
+    !("ulasanPelanggan" in existingPrisma) ||
+    !("konfigurasiBengkel" in existingPrisma) ||
+    !("bahanJasa" in existingPrisma));
 
 export const prisma =
   !existingPrisma || isStaleDevClient ? createPrismaClient() : existingPrisma;

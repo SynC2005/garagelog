@@ -91,15 +91,33 @@ model Kendaraan {
 }
 
 model Jasa {
-  id          Int        @id @default(autoincrement())
+  id          Int         @id @default(autoincrement())
   nama        String
   deskripsi   String?
-  harga_dasar Decimal    @db.Decimal(12, 2)
-  created_at  DateTime   @default(now())
-  updated_at  DateTime   @updatedAt
+  biaya_jasa  Decimal     @default(0) @db.Decimal(12, 2)
+  harga_dasar Decimal     @db.Decimal(12, 2)
+  created_at  DateTime    @default(now())
+  updated_at  DateTime    @updatedAt
   itemJasa    ItemJasa[]
+  bahanJasa   BahanJasa[]
 
   @@map("jasa")
+}
+
+model BahanJasa {
+  id           Int         @id @default(autoincrement())
+  jasaId       Int
+  jasa         Jasa        @relation(fields: [jasaId], references: [id], onDelete: Cascade)
+  sukuCadangId Int?
+  sukuCadang   SukuCadang? @relation(fields: [sukuCadangId], references: [id], onDelete: SetNull)
+  nama         String
+  jumlah       Int         @default(1)
+  harga_satuan Decimal     @db.Decimal(12, 2)
+  created_at   DateTime    @default(now())
+
+  @@index([jasaId])
+  @@index([sukuCadangId])
+  @@map("bahan_jasa")
 }
 
 model ItemJasa {
@@ -127,6 +145,7 @@ model SukuCadang {
 
   pergerakanStok PergerakanStok[]
   itemSukuCadang ItemSukuCadang[]
+  bahanJasa      BahanJasa[]
 
   @@map("suku_cadang")
 }
@@ -299,6 +318,14 @@ model UlasanPelanggan {
 
   @@index([ditampilkan, urutan])
   @@map("ulasan_pelanggan")
+}
+
+model KonfigurasiBengkel {
+  id                 Int      @id @default(1)
+  margin_jasa_persen Decimal  @default(20) @db.Decimal(5, 2)
+  updated_at         DateTime @updatedAt
+
+  @@map("konfigurasi_bengkel")
 }
 
 

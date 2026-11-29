@@ -1,8 +1,9 @@
 import { getServices } from "@/server/services/jasa/jasaService";
+import { getInventory } from "@/server/services/stok/stokService";
+import { getWorkshopMargin } from "@/server/services/pengaturan/marginService";
 import { JasaWrapper } from "./JasaWrapper";
 import { requirePageAccess } from "@/server/services/auth/rbacService";
 import { AccessDeniedView } from "@/components/layout/AccessDeniedView";
-import { serializeDecimals } from "@/utils/serialize";
 
 export const metadata = {
   title: "Katalog Jasa Modifikasi — GarageLog",
@@ -24,10 +25,25 @@ export default async function JasaPage() {
     );
   }
 
-  const services = await getServices();
+  const [services, spareParts, marginPersen] = await Promise.all([
+    getServices(),
+    getInventory(),
+    getWorkshopMargin(),
+  ]);
+
+  const inventoryCatalog = spareParts.map((part) => ({
+    id: part.id,
+    nama: part.nama,
+    SKU: part.SKU,
+    harga_jual: Number(part.harga_jual),
+    stok: part.stok,
+  }));
+
   return (
     <JasaWrapper
-      initialServices={serializeDecimals(services)}
+      initialServices={services}
+      inventoryCatalog={inventoryCatalog}
+      marginPersen={marginPersen}
       activeStaff={{ nama: access.user.nama, peran: access.user.peran }}
       allowedFeatures={access.allowedFeatures}
       canManage={access.canManage}

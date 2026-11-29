@@ -21,6 +21,7 @@ import {
   reorderCustomerReview,
   deleteCustomerReview,
 } from "@/server/services/pengaturan/landingService";
+import { updateWorkshopMargin } from "@/server/services/pengaturan/marginService";
 import { requireActionPermission } from "@/server/services/auth/rbacService";
 import { PeranUser } from "@prisma/client";
 import type { FeatureCode } from "@/lib/rbac";
@@ -362,6 +363,33 @@ export async function deleteCustomerReviewAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Gagal menghapus ulasan pelanggan.",
+    };
+  }
+}
+
+const workshopMarginSchema = z
+  .number()
+  .min(0, "Persentase margin minimal 0%.")
+  .max(500, "Persentase margin maksimal 500%.");
+
+export async function updateWorkshopMarginAction(
+  marginPersen: number
+): Promise<ApiResponse<{ marginPersen: number; updatedServicesCount: number }>> {
+  try {
+    await requireActionPermission("pengaturan", "kelola");
+    const parsedMargin = workshopMarginSchema.parse(marginPersen);
+    const res = await updateWorkshopMargin(parsedMargin);
+    revalidatePath("/pengaturan");
+    revalidatePath("/jasa");
+    revalidatePath("/pesanan/buat");
+    return { success: true, data: res };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Gagal menyimpan persentase margin keuntungan.",
     };
   }
 }

@@ -37,11 +37,24 @@ export default async function BuatPesananPage() {
       getActiveMechanics(),
     ]);
 
-  const formattedServices = services.map((s) => ({
-    id: s.id,
-    nama: s.nama,
-    harga_dasar: Number(s.harga_dasar),
-  }));
+  const formattedServices = services.map((s) => {
+    const bahanCount = s.bahanJasa.length;
+    const bahanPreview = s.bahanJasa
+      .slice(0, 2)
+      .map((b) => `${b.jumlah}x ${b.nama}`)
+      .join(", ");
+    const bahanSummary =
+      bahanCount > 2
+        ? `${bahanPreview}, +${bahanCount - 2} lainnya`
+        : bahanPreview;
+
+    return {
+      id: s.id,
+      nama: s.nama,
+      harga_dasar: Number(s.harga_dasar),
+      bahanSummary: bahanSummary || undefined,
+    };
+  });
 
   const formattedParts = spareParts.map((p) => ({
     id: p.id,
