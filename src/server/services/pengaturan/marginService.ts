@@ -78,3 +78,4 @@ export async function updateWorkshopMargin(marginPersen: number): Promise<{
     };
   });
 }
+
