@@ -440,6 +440,19 @@ export function DetailPesananWrapper({
                               {ij.catatan}
                             </p>
                           )}
+                          {!isCustom &&
+                            Array.isArray(ij.jasa?.bahanJasa) &&
+                            ij.jasa.bahanJasa.length > 0 && (
+                              <p className="text-[11px] font-normal text-muted-foreground mt-0.5">
+                                Bahan:{" "}
+                                {ij.jasa.bahanJasa
+                                  .map(
+                                    (b: { jumlah: number; nama: string }) =>
+                                      `${b.jumlah}x ${b.nama}`
+                                  )
+                                  .join(", ")}
+                              </p>
+                            )}
                         </TableCell>
                         <TableCell className="px-4 py-2.5 text-muted-foreground">
                           {isCustom ? "Jasa Kustom" : "Jasa"}

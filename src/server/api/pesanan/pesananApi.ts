@@ -39,7 +39,7 @@ export async function createOrderAction(data: {
   catatan?: string;
   jasaIds: number[];
   customJasa?: CustomOrderServiceInput[];
-  sukuCadang: { sukuCadangId: number; jumlah: number; harga: number }[];
+  sukuCadang?: { sukuCadangId: number; jumlah: number; harga: number }[];
   tahapIds: number[];
 }): Promise<ApiResponse<any>> {
   try {
@@ -95,6 +95,8 @@ export async function approveOrderAction(
     await requireActionPermission("pesanan", "kelola");
     const updated = await approveAndStartOrder(pesananId);
     revalidatePath("/pesanan");
+    revalidatePath(`/pesanan/${updated.kode_pesanan}`);
+    revalidatePath("/stok");
     revalidatePath("/dashboard");
     revalidatePath("/tugas");
     return { success: true, data: serializeDecimals(updated) };

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   User,
   Wrench,
-  Package,
   ListOrdered,
   Plus,
   Trash2,
@@ -31,14 +30,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { createOrderAction } from "@/server/api/pesanan/pesananApi";
 import type {
@@ -66,19 +57,18 @@ interface CustomerWithVehicles {
   }[];
 }
 
+interface ServiceStockMaterial {
+  sukuCadangId: number;
+  nama: string;
+  jumlah: number;
+}
+
 interface ServiceItem {
   id: number;
   nama: string;
   harga_dasar: number;
   bahanSummary?: string;
-}
-
-interface SparePartItem {
-  id: number;
-  nama: string;
-  SKU: string;
-  harga_jual: number;
-  stok: number;
+  stockMaterials?: ServiceStockMaterial[];
 }
 
 interface StageTemplateItem {
@@ -97,7 +87,6 @@ interface MechanicOption {
 interface BuatPesananWrapperProps {
   customers: CustomerWithVehicles[];
   servicesCatalog: ServiceItem[];
-  sparePartsCatalog: SparePartItem[];
   stageTemplates: StageTemplateItem[];
   mechanics?: MechanicOption[];
   canManageCustomer?: boolean;
@@ -108,7 +97,6 @@ interface BuatPesananWrapperProps {
 export function BuatPesananWrapper({
   customers,
   servicesCatalog,
-  sparePartsCatalog,
   stageTemplates,
   mechanics = [],
   canManageCustomer = true,
@@ -179,15 +167,6 @@ export function BuatPesananWrapper({
     setCustomServices((prev) => prev.filter((item) => item.tempId !== tempId));
   };
 
-  const [orderParts, setOrderParts] = React.useState<
-    { sukuCadangId: number; nama: string; jumlah: number; harga: number }[]
-  >([]);
-
-  const [selectedPartId, setSelectedPartId] = React.useState<number>(
-    sparePartsCatalog.length > 0 ? sparePartsCatalog[0].id : 0
-  );
-  const [selectedPartQty, setSelectedPartQty] = React.useState<string>("1");
-
   const [stages, setStages] = React.useState(
     stageTemplates.map((stg) => ({ ...stg, selected: true }))
   );
@@ -209,39 +188,6 @@ export function BuatPesananWrapper({
     );
   };
 
-  const handleAddPart = () => {
-    const part = sparePartsCatalog.find((p) => p.id === selectedPartId);
-    if (!part) return;
-
-    const qty = Number(selectedPartQty);
-    if (isNaN(qty) || qty <= 0) return;
-
-    const exists = orderParts.find((p) => p.sukuCadangId === selectedPartId);
-    if (exists) {
-      setOrderParts((prev) =>
-        prev.map((p) =>
-          p.sukuCadangId === selectedPartId
-            ? { ...p, jumlah: p.jumlah + qty }
-            : p
-        )
-      );
-    } else {
-      setOrderParts((prev) => [
-        ...prev,
-        {
-          sukuCadangId: part.id,
-          nama: part.nama,
-          jumlah: qty,
-          harga: part.harga_jual,
-        },
-      ]);
-    }
-  };
-
-  const handleRemovePart = (partId: number) => {
-    setOrderParts((prev) => prev.filter((p) => p.sukuCadangId !== partId));
-  };
-
   const toggleStage = (id: number) => {
     setStages((prev) =>
       prev.map((s) => (s.id === id ? { ...s, selected: !s.selected } : s))
@@ -259,13 +205,23 @@ export function BuatPesananWrapper({
   );
 
   const subtotalJasa = subtotalCatalogJasa + subtotalCustomJasa;
+  const totalEstimasi = subtotalJasa;
 
-  const subtotalParts = orderParts.reduce(
-    (sum, p) => sum + p.harga * p.jumlah,
-    0
-  );
-
-  const totalEstimasi = subtotalJasa + subtotalParts;
+  const autoStockSummary = React.useMemo(() => {
+    const aggregated = new Map<number, ServiceStockMaterial>();
+    for (const serviceId of selectedServices) {
+      const svc = servicesCatalog.find((item) => item.id === serviceId);
+      for (const mat of svc?.stockMaterials ?? []) {
+        const existing = aggregated.get(mat.sukuCadangId);
+        if (existing) {
+          existing.jumlah += mat.jumlah;
+        } else {
+          aggregated.set(mat.sukuCadangId, { ...mat });
+        }
+      }
+    }
+    return Array.from(aggregated.values());
+  }, [selectedServices, servicesCatalog]);
 
   const handleSaveOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,13 +237,9 @@ export function BuatPesananWrapper({
       );
       return;
     }
-    if (
-      selectedServices.length === 0 &&
-      customServices.length === 0 &&
-      orderParts.length === 0
-    ) {
+    if (selectedServices.length === 0 && customServices.length === 0) {
       setErrorMessage(
-        "Pilih minimal satu layanan jasa, jasa kustom, atau suku cadang untuk pesanan ini."
+        "Pilih minimal satu paket jasa atau tambahkan jasa kustom untuk pesanan ini."
       );
       return;
     }
@@ -316,11 +268,6 @@ export function BuatPesananWrapper({
         harga: cs.harga,
         catatan: cs.catatan,
       })),
-      sukuCadang: orderParts.map((p) => ({
-        sukuCadangId: p.sukuCadangId,
-        jumlah: p.jumlah,
-        harga: p.harga,
-      })),
       tahapIds: activeStageIds,
     });
 
@@ -348,8 +295,8 @@ export function BuatPesananWrapper({
             Buat Pesanan Modifikasi
           </h1>
           <p className="text-xs text-muted-foreground">
-            Formulir pendaftaran pelanggan, penentuan modifikasi, suku cadang, dan
-            template tahapan.
+            Formulir pendaftaran pelanggan, penentuan paket modifikasi, dan
+            template tahapan pengerjaan.
           </p>
         </div>
       </div>
@@ -597,111 +544,12 @@ export function BuatPesananWrapper({
             </CardContent>
           </Card>
 
-          {/* 3. Suku Cadang & Komponen Tambahan */}
-          <Card className="py-0 gap-0">
-            <CardHeader className="p-4 sm:p-5 border-b border-border flex flex-row items-center gap-2 space-y-0">
-              <Package className="size-4 text-primary" aria-hidden="true" />
-              <CardTitle className="text-base font-semibold">
-                3. Suku Cadang &amp; Komponen Kustom
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5 space-y-4 text-xs">
-              <div className="flex flex-col sm:flex-row items-center gap-3">
-                <div className="flex-1 w-full">
-                  <Select
-                    value={selectedPartId ? String(selectedPartId) : ""}
-                    onValueChange={(val) => setSelectedPartId(Number(val))}
-                  >
-                    <SelectTrigger className="w-full h-9 text-xs" aria-label="Pilih suku cadang">
-                      <SelectValue placeholder="Pilih suku cadang" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sparePartsCatalog.map((part) => (
-                        <SelectItem key={part.id} value={String(part.id)}>
-                          {part.nama} (Stok: {part.stok}) &mdash;{" "}
-                          {formatCurrency(part.harga_jual)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="w-full sm:w-24">
-                  <Input
-                    type="number"
-                    min="1"
-                    value={selectedPartQty}
-                    onChange={(e) => setSelectedPartQty(e.target.value)}
-                    aria-label="Jumlah suku cadang"
-                    className="h-9 text-xs font-mono tabular-nums"
-                    placeholder="Jml"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddPart}
-                  className="w-full sm:w-auto h-9"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>Tambah</span>
-                </Button>
-              </div>
-
-              {orderParts.length > 0 && (
-                <div className="border border-border rounded-lg overflow-hidden">
-                  <Table className="text-xs">
-                    <TableHeader className="bg-muted/60">
-                      <TableRow>
-                        <TableHead className="px-3">Komponen</TableHead>
-                        <TableHead className="px-3 text-center">Jml</TableHead>
-                        <TableHead className="px-3 text-right">Harga</TableHead>
-                        <TableHead className="px-3 text-right">Subtotal</TableHead>
-                        <TableHead className="px-3 text-center">Hapus</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {orderParts.map((p) => (
-                        <TableRow key={p.sukuCadangId}>
-                          <TableCell className="px-3 font-medium">
-                            {p.nama}
-                          </TableCell>
-                          <TableCell className="px-3 text-center font-mono tabular-nums">
-                            {p.jumlah}
-                          </TableCell>
-                          <TableCell className="px-3 text-right tabular-nums">
-                            {formatCurrency(p.harga)}
-                          </TableCell>
-                          <TableCell className="px-3 text-right font-bold tabular-nums">
-                            {formatCurrency(p.harga * p.jumlah)}
-                          </TableCell>
-                          <TableCell className="px-3 text-center">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => handleRemovePart(p.sukuCadangId)}
-                              aria-label={`Hapus ${p.nama}`}
-                              className="text-destructive hover:text-destructive"
-                            >
-                              <Trash2 className="size-3.5" aria-hidden="true" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* 4. Template Tahapan Pengerjaan */}
+          {/* 3. Template Tahapan Pengerjaan */}
           <Card className="py-0 gap-0">
             <CardHeader className="p-4 sm:p-5 border-b border-border flex flex-row items-center gap-2 space-y-0">
               <ListOrdered className="size-4 text-primary" aria-hidden="true" />
               <CardTitle className="text-base font-semibold">
-                4. Template Tahapan Pengerjaan
+                3. Template Tahapan Pengerjaan
               </CardTitle>
             </CardHeader>
             <CardContent className="p-5 space-y-2 text-xs">
@@ -747,19 +595,33 @@ export function BuatPesananWrapper({
               <div className="space-y-2">
                 <div className="flex justify-between text-muted-foreground">
                   <span>
-                    Subtotal Jasa (
+                    Subtotal Paket Jasa (
                     {selectedServices.length + customServices.length} item)
                   </span>
                   <span className="font-semibold tabular-nums text-foreground">
                     {formatCurrency(subtotalJasa)}
                   </span>
                 </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>Subtotal Suku Cadang ({orderParts.length} item)</span>
-                  <span className="font-semibold tabular-nums text-foreground">
-                    {formatCurrency(subtotalParts)}
-                  </span>
-                </div>
+                {autoStockSummary.length > 0 && (
+                  <div className="rounded-md border border-border bg-muted/40 p-2.5 space-y-1">
+                    <p className="text-[11px] font-semibold text-foreground">
+                      Pengurangan Stok Otomatis (saat Dikerjakan):
+                    </p>
+                    <ul className="space-y-0.5 text-[11px] text-muted-foreground">
+                      {autoStockSummary.map((mat) => (
+                        <li
+                          key={mat.sukuCadangId}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{mat.nama}</span>
+                          <span className="font-mono tabular-nums text-foreground shrink-0">
+                            {mat.jumlah} pcs
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               <Separator />

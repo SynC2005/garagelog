@@ -1,7 +1,6 @@
 import { BuatPesananWrapper } from "./BuatPesananWrapper";
 import { getCustomers } from "@/server/services/pelanggan/pelangganService";
 import { getServices } from "@/server/services/jasa/jasaService";
-import { getInventory } from "@/server/services/stok/stokService";
 import { getStageTemplates } from "@/server/services/pengaturan/pengaturanService";
 import { getActiveMechanics } from "@/server/services/pesanan/pesananService";
 import { requirePageAccess } from "@/server/services/auth/rbacService";
@@ -28,14 +27,12 @@ export default async function BuatPesananPage() {
     );
   }
 
-  const [customers, services, spareParts, stageTemplates, mechanics] =
-    await Promise.all([
-      getCustomers(),
-      getServices(),
-      getInventory(),
-      getStageTemplates(),
-      getActiveMechanics(),
-    ]);
+  const [customers, services, stageTemplates, mechanics] = await Promise.all([
+    getCustomers(),
+    getServices(),
+    getStageTemplates(),
+    getActiveMechanics(),
+  ]);
 
   const formattedServices = services.map((s) => {
     const bahanCount = s.bahanJasa.length;
@@ -53,22 +50,20 @@ export default async function BuatPesananPage() {
       nama: s.nama,
       harga_dasar: Number(s.harga_dasar),
       bahanSummary: bahanSummary || undefined,
+      stockMaterials: s.bahanJasa
+        .filter((b): b is typeof b & { sukuCadangId: number } => b.sukuCadangId !== null)
+        .map((b) => ({
+          sukuCadangId: b.sukuCadangId,
+          nama: b.nama,
+          jumlah: b.jumlah,
+        })),
     };
   });
-
-  const formattedParts = spareParts.map((p) => ({
-    id: p.id,
-    nama: p.nama,
-    SKU: p.SKU,
-    harga_jual: Number(p.harga_jual),
-    stok: p.stok,
-  }));
 
   return (
     <BuatPesananWrapper
       customers={serializeDecimals(customers)}
       servicesCatalog={formattedServices}
-      sparePartsCatalog={formattedParts}
       stageTemplates={serializeDecimals(stageTemplates)}
       mechanics={mechanics}
       canManageCustomer={access.permissions.pelanggan.dapat_kelola}

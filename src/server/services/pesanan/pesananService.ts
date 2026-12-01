@@ -160,10 +160,11 @@ export async function createOrder(data: {
   catatan?: string;
   jasaIds: number[];
   customJasa?: { nama: string; harga: number; catatan?: string }[];
-  sukuCadang: { sukuCadangId: number; jumlah: number; harga: number }[];
+  sukuCadang?: { sukuCadangId: number; jumlah: number; harga: number }[];
   tahapIds: number[];
 }) {
   return await prisma.$transaction(async (tx) => {
+    const sparePartsInput = data.sukuCadang ?? [];
     const targetMontirId =
       data.montirId !== undefined && data.montirId !== null
         ? data.montirId
@@ -200,10 +201,10 @@ export async function createOrder(data: {
     if (
       services.length === 0 &&
       customItems.length === 0 &&
-      data.sukuCadang.length === 0
+      sparePartsInput.length === 0
     ) {
       throw new Error(
-        "Pilih minimal satu layanan jasa, jasa kustom, atau suku cadang untuk pesanan ini."
+        "Pilih minimal satu paket jasa atau tambahkan jasa kustom untuk pesanan ini."
       );
     }
 
@@ -212,7 +213,7 @@ export async function createOrder(data: {
       0
     );
     const subtotalCustomJasa = customItems.reduce((sum, cj) => sum + cj.harga, 0);
-    const subtotalPart = data.sukuCadang.reduce(
+    const subtotalPart = sparePartsInput.reduce(
       (sum, p) => sum + p.harga * p.jumlah,
       0
     );
@@ -264,10 +265,10 @@ export async function createOrder(data: {
       });
     }
 
-    // 4. Tambahkan item suku cadang
-    if (data.sukuCadang.length > 0) {
+    // 4. Tambahkan item suku cadang tambahan jika ada (kompatibilitas historis)
+    if (sparePartsInput.length > 0) {
       await tx.itemSukuCadang.createMany({
-        data: data.sukuCadang.map((p) => ({
+        data: sparePartsInput.map((p) => ({
           pesananId: order.id,
           sukuCadangId: p.sukuCadangId,
           jumlah: p.jumlah,
@@ -306,13 +307,25 @@ export async function createOrder(data: {
 
 /**
  * Persetujuan estimasi dan mulai pengerjaan:
- * Memotong stok suku cadang secara otomatis dalam transaksi atomik (FR-10, FR-13)
+ * Memotong stok suku cadang secara otomatis dari bahan yang terdaftar di paket jasa
+ * (serta item suku cadang langsung bila ada) dalam transaksi atomik (FR-10, FR-13)
  */
 export async function approveAndStartOrder(pesananId: number) {
   return await prisma.$transaction(async (tx) => {
     const order = await tx.pesanan.findUnique({
       where: { id: pesananId },
       include: {
+        itemJasa: {
+          include: {
+            jasa: {
+              include: {
+                bahanJasa: {
+                  include: { sukuCadang: true },
+                },
+              },
+            },
+          },
+        },
         itemSukuCadang: {
           include: { sukuCadang: true },
         },
@@ -320,32 +333,78 @@ export async function approveAndStartOrder(pesananId: number) {
     });
 
     if (!order) throw new Error("Pesanan tidak ditemukan.");
-    if (order.status === StatusPesanan.Dikerjakan) {
-      throw new Error("Pesanan sudah dalam status Dikerjakan.");
+    if (order.status !== StatusPesanan.Menunggu_Persetujuan) {
+      throw new Error(
+        `Pesanan berstatus ${order.status.replace("_", " ")} dan tidak dapat disetujui ulang.`
+      );
+    }
+
+    // Kumpulkan dan agregasi kebutuhan stok per sukuCadangId (bahan paket jasa + item langsung)
+    const requiredParts = new Map<
+      number,
+      { nama: string; stok: number; qtyNeeded: number }
+    >();
+
+    const accumulatePart = (
+      sukuCadangId: number,
+      nama: string,
+      stok: number,
+      qty: number
+    ) => {
+      if (qty <= 0) return;
+      const existing = requiredParts.get(sukuCadangId);
+      if (existing) {
+        existing.qtyNeeded += qty;
+      } else {
+        requiredParts.set(sukuCadangId, { nama, stok, qtyNeeded: qty });
+      }
+    };
+
+    for (const item of order.itemJasa) {
+      if (!item.jasa) continue;
+      for (const bahan of item.jasa.bahanJasa) {
+        if (bahan.sukuCadangId !== null && bahan.sukuCadang) {
+          accumulatePart(
+            bahan.sukuCadangId,
+            bahan.sukuCadang.nama,
+            bahan.sukuCadang.stok,
+            bahan.jumlah
+          );
+        }
+      }
+    }
+
+    for (const item of order.itemSukuCadang) {
+      accumulatePart(
+        item.sukuCadangId,
+        item.sukuCadang.nama,
+        item.sukuCadang.stok,
+        item.jumlah
+      );
     }
 
     // Validasi ketersediaan stok sebelum dikurangi
-    for (const item of order.itemSukuCadang) {
-      if (item.sukuCadang.stok < item.jumlah) {
+    for (const part of requiredParts.values()) {
+      if (part.stok < part.qtyNeeded) {
         throw new Error(
-          `Stok untuk ${item.sukuCadang.nama} tidak mencukupi (tersedia: ${item.sukuCadang.stok}, dibutuhkan: ${item.jumlah}).`
+          `Stok untuk ${part.nama} tidak mencukupi (tersedia: ${part.stok}, dibutuhkan: ${part.qtyNeeded}).`
         );
       }
     }
 
     // Potong stok dan catat mutasi PergerakanStok (FR-13)
-    for (const item of order.itemSukuCadang) {
+    for (const [sukuCadangId, part] of requiredParts.entries()) {
       await tx.sukuCadang.update({
-        where: { id: item.sukuCadangId },
-        data: { stok: { decrement: item.jumlah } },
+        where: { id: sukuCadangId },
+        data: { stok: { decrement: part.qtyNeeded } },
       });
 
       await tx.pergerakanStok.create({
         data: {
-          sukuCadangId: item.sukuCadangId,
+          sukuCadangId,
           jenis: JenisPergerakanStok.keluar,
-          jumlah: item.jumlah,
-          alasan: `Pemotongan otomatis untuk pesanan ${order.kode_pesanan}`,
+          jumlah: part.qtyNeeded,
+          alasan: `Pemotongan otomatis bahan paket jasa untuk pesanan ${order.kode_pesanan}`,
         },
       });
     }
@@ -394,7 +453,17 @@ export async function getOrders(params?: {
       include: {
         pelanggan: true,
         kendaraan: true,
-        itemJasa: { include: { jasa: true } },
+        itemJasa: {
+        include: {
+          jasa: {
+            include: {
+              bahanJasa: {
+                orderBy: { id: "asc" },
+              },
+            },
+          },
+        },
+      },
         tahapan: {
           where: { status: "berjalan" },
           take: 1,
@@ -418,7 +487,17 @@ export async function getOrderByCode(kodePesanan: string) {
       pelanggan: true,
       kendaraan: true,
       userPembuat: { select: { id: true, nama: true, peran: true } },
-      itemJasa: { include: { jasa: true } },
+      itemJasa: {
+        include: {
+          jasa: {
+            include: {
+              bahanJasa: {
+                orderBy: { id: "asc" },
+              },
+            },
+          },
+        },
+      },
       itemSukuCadang: { include: { sukuCadang: true } },
       tahapan: {
         orderBy: { urutan: "asc" },
