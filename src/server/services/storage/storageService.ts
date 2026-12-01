@@ -69,23 +69,64 @@ export function detectImageMimeFromBytes(
   return null;
 }
 
+function extractProjectRefFromDbUrl(dbUrl: string | undefined): string | null {
+  if (!dbUrl) return null;
+  const directMatch = /db\.([a-z0-9]{15,30})\.supabase\.co/i.exec(dbUrl);
+  if (directMatch) return directMatch[1];
+  const poolerMatch = /postgres\.([a-z0-9]{15,30})[:@]/i.exec(dbUrl);
+  if (poolerMatch) return poolerMatch[1];
+  return null;
+}
+
+function extractProjectRefFromJwt(token: string | undefined): string | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString("utf8")
+    ) as { ref?: string };
+    return typeof payload.ref === "string" && /^[a-z0-9]{15,30}$/i.test(payload.ref)
+      ? payload.ref
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveSupabaseUrl(serviceKey: string): string {
+  const explicitUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (explicitUrl) return explicitUrl;
+
+  const ref =
+    extractProjectRefFromDbUrl(process.env.DIRECT_URL) ||
+    extractProjectRefFromDbUrl(process.env.DATABASE_URL) ||
+    extractProjectRefFromJwt(serviceKey) ||
+    extractProjectRefFromJwt(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+
+  return ref ? `https://${ref}.supabase.co` : "";
+}
+
 function getSupabaseStorageConfig(): {
   supabaseUrl: string;
   serviceKey: string;
 } {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(
-    /\/+$/,
-    ""
-  );
   const serviceKey = (
     process.env.SUPABASE_SECRET_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     ""
   ).trim();
+  const supabaseUrl = resolveSupabaseUrl(serviceKey);
 
   if (!supabaseUrl) {
     throw new Error(
-      "Konfigurasi NEXT_PUBLIC_SUPABASE_URL belum tersedia di environment server."
+      "Konfigurasi NEXT_PUBLIC_SUPABASE_URL (atau SUPABASE_URL) belum tersedia di environment server."
     );
   }
   if (!serviceKey) {
