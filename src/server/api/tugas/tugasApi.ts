@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import {
   addProgressUpdate,
   completeTaskStage,
@@ -8,6 +9,16 @@ import {
 import { requireActionPermission } from "@/server/services/auth/rbacService";
 import { ApiResponse } from "@/types/api";
 import { JenisPembaruan } from "@prisma/client";
+
+const addProgressSchema = z.object({
+  tahapPesananId: z.number().int().positive(),
+  jenis: z.nativeEnum(JenisPembaruan),
+  catatan: z.string().trim().min(1, "Catatan progres wajib diisi.").max(2000),
+  fotoUrls: z
+    .array(z.string().trim().regex(/^https?:\/\/\S+$/i, "URL foto tidak valid."))
+    .max(10, "Maksimal 10 foto per pembaruan.")
+    .optional(),
+});
 
 export async function addProgressUpdateAction(data: {
   tahapPesananId: number;
@@ -18,8 +29,17 @@ export async function addProgressUpdateAction(data: {
 }): Promise<ApiResponse<any>> {
   try {
     const actor = await requireActionPermission("tugas", "kelola");
+    const parsed = addProgressSchema.parse({
+      tahapPesananId: data.tahapPesananId,
+      jenis: data.jenis,
+      catatan: data.catatan,
+      fotoUrls: data.fotoUrls,
+    });
     const update = await addProgressUpdate({
-      ...data,
+      tahapPesananId: parsed.tahapPesananId,
+      jenis: parsed.jenis,
+      catatan: parsed.catatan,
+      fotoUrls: parsed.fotoUrls,
       dibuatOlehId: actor.id,
       actor: { id: actor.id, peran: actor.peran },
     });

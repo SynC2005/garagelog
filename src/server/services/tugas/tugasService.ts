@@ -108,10 +108,21 @@ export async function addProgressUpdate(data: {
       },
     });
 
-    // 2. Lampirkan foto bila ada
+    // 2. Lampirkan foto bila ada (validasi URL aman & batas wajar)
     if (data.fotoUrls && data.fotoUrls.length > 0) {
+      if (data.fotoUrls.length > 10) {
+        throw new Error("Maksimal 10 foto progres per pembaruan.");
+      }
+      const normalizedUrls = data.fotoUrls.map((rawUrl) => {
+        const clean = rawUrl.trim();
+        if (!/^https?:\/\/\S+$/i.test(clean)) {
+          throw new Error("URL foto progres tidak valid.");
+        }
+        return clean;
+      });
+
       await tx.fotoProgres.createMany({
-        data: data.fotoUrls.map((url) => ({
+        data: normalizedUrls.map((url) => ({
           pembaruanId: update.id,
           url,
         })),

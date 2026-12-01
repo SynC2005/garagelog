@@ -316,37 +316,27 @@ ALTER TABLE "item_jasa" ALTER COLUMN "jasaId" DROP NOT NULL;
 ALTER TABLE "item_jasa" ADD COLUMN IF NOT EXISTS "nama_kustom" TEXT;
 CREATE INDEX IF NOT EXISTS "item_jasa_jasaId_idx" ON "item_jasa"("jasaId");
 
--- AlterTable Jasa & CreateTable BahanJasa & KonfigurasiBengkel
-ALTER TABLE "jasa" ADD COLUMN IF NOT EXISTS "biaya_jasa" DECIMAL(12,2) NOT NULL DEFAULT 0;
-
-CREATE TABLE IF NOT EXISTS "bahan_jasa" (
-    "id" SERIAL NOT NULL,
-    "jasaId" INTEGER NOT NULL,
-    "sukuCadangId" INTEGER,
-    "nama" TEXT NOT NULL,
-    "jumlah" INTEGER NOT NULL DEFAULT 1,
-    "harga_satuan" DECIMAL(12,2) NOT NULL,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "bahan_jasa_pkey" PRIMARY KEY ("id")
-);
-
-CREATE INDEX IF NOT EXISTS "bahan_jasa_jasaId_idx" ON "bahan_jasa"("jasaId");
-CREATE INDEX IF NOT EXISTS "bahan_jasa_sukuCadangId_idx" ON "bahan_jasa"("sukuCadangId");
-
-ALTER TABLE "bahan_jasa" ADD CONSTRAINT "bahan_jasa_jasaId_fkey" FOREIGN KEY ("jasaId") REFERENCES "jasa"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "bahan_jasa" ADD CONSTRAINT "bahan_jasa_sukuCadangId_fkey" FOREIGN KEY ("sukuCadangId") REFERENCES "suku_cadang"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
-CREATE TABLE IF NOT EXISTS "konfigurasi_bengkel" (
-    "id" INTEGER NOT NULL DEFAULT 1,
-    "margin_jasa_persen" DECIMAL(5,2) NOT NULL DEFAULT 20,
-    "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "konfigurasi_bengkel_pkey" PRIMARY KEY ("id")
-);
-
--- AlterTable ItemJasa: izinkan item jasa kustom per pesanan tanpa harus terdaftar di katalog master
-ALTER TABLE "item_jasa" ALTER COLUMN "jasaId" DROP NOT NULL;
-ALTER TABLE "item_jasa" ADD COLUMN IF NOT EXISTS "nama_kustom" TEXT;
-CREATE INDEX IF NOT EXISTS "item_jasa_jasaId_idx" ON "item_jasa"("jasaId");
+-- Supabase Storage Bucket untuk foto dokumentasi hasil pengerjaan (FR-21: maks 5 MB, JPG/PNG/WebP)
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.tables
+        WHERE table_schema = 'storage'
+          AND table_name = 'buckets'
+    ) THEN
+        INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+        VALUES (
+            'progres-pengerjaan',
+            'progres-pengerjaan',
+            true,
+            5242880,
+            ARRAY['image/jpeg', 'image/png', 'image/webp']::text[]
+        )
+        ON CONFLICT (id) DO UPDATE SET
+            public = EXCLUDED.public,
+            file_size_limit = EXCLUDED.file_size_limit,
+            allowed_mime_types = EXCLUDED.allowed_mime_types;
+    END IF;
+END $$;
 

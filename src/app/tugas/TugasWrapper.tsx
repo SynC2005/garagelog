@@ -12,6 +12,7 @@ import {
   Check,
   X,
   Wrench,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { StaffLayout } from "@/components/layout/StaffLayout";
@@ -39,11 +40,15 @@ import { assignOrderMechanicAction } from "@/server/api/pesanan/pesananApi";
 import { JenisPembaruan, PeranUser } from "@prisma/client";
 import type { FeatureCode } from "@/lib/rbac";
 
+const MAX_PROGRESS_PHOTO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_PROGRESS_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 interface TaskStage {
   id: number;
   nama: string;
   wajib_foto: boolean;
   status: string;
+  savedPhotosCount: number;
 }
 
 interface ActiveOrderTask {
@@ -106,6 +111,11 @@ export function TugasWrapper({
           nama: s.nama,
           wajib_foto: s.wajib_foto,
           status: s.status,
+          savedPhotosCount: (s.pembaruan || []).reduce(
+            (sum: number, p: { foto?: unknown[] }) =>
+              sum + (p.foto?.length || 0),
+            0
+          ),
         })) || [],
     }));
   }, [initialTasks]);
@@ -137,12 +147,11 @@ export function TugasWrapper({
   );
   const [selectedStageId, setSelectedStageId] =
     React.useState<number>(defaultStageId);
-  const [notes, setNotes] = React.useState(
-    "Pengecatan epoxy primer telah selesai, lanjut warna dasar."
-  );
-  const [uploadedPhotos, setUploadedPhotos] = React.useState<string[]>([
-    "https://images.unsplash.com/photo-1558981403-c5f9899a28bc?w=200&auto=format&fit=crop&q=60",
-  ]);
+  const [notes, setNotes] = React.useState("");
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [uploadedPhotos, setUploadedPhotos] = React.useState<string[]>([]);
+  const [isUploadingPhotos, setIsUploadingPhotos] = React.useState(false);
+  const [isDraggingOver, setIsDraggingOver] = React.useState(false);
   const [validationError, setValidationError] = React.useState<string | null>(
     null
   );
@@ -195,12 +204,80 @@ export function TugasWrapper({
     }
   };
 
-  const handleSimulateUpload = () => {
-    setUploadedPhotos((prev) => [
-      ...prev,
-      "https://images.unsplash.com/photo-1568772585407-9361f9bf3a87?w=200&auto=format&fit=crop&q=60",
-    ]);
+  const handleUploadFiles = async (rawFiles: FileList | File[]) => {
+    const files = Array.from(rawFiles);
+    if (files.length === 0 || !selectedStageId) return;
+
+    if (uploadedPhotos.length >= 10) {
+      const msg = "Maksimal 10 foto progres per pembaruan.";
+      setValidationError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const availableSlots = 10 - uploadedPhotos.length;
+    const filesToUpload = files.slice(0, availableSlots);
+    if (files.length > availableSlots) {
+      toast.warning(`Hanya ${availableSlots} foto pertama yang diunggah (maksimal 10 foto).`);
+    }
+
     setValidationError(null);
+    setIsUploadingPhotos(true);
+    const newlyUploadedUrls: string[] = [];
+
+    try {
+      for (const file of filesToUpload) {
+        if (!ALLOWED_PROGRESS_TYPES.includes(file.type)) {
+          throw new Error(
+            `Format "${file.name}" tidak didukung. Gunakan JPG, PNG, atau WebP.`
+          );
+        }
+        if (file.size > MAX_PROGRESS_PHOTO_BYTES) {
+          throw new Error(
+            `Ukuran "${file.name}" melebihi batas maksimal 5 MB.`
+          );
+        }
+
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("tahapPesananId", String(selectedStageId));
+
+        const response = await fetch("/api/upload/progres", {
+          method: "POST",
+          body: formData,
+        });
+
+        const payload = (await response.json()) as {
+          success?: boolean;
+          data?: { url?: string };
+          error?: string;
+        };
+
+        if (!response.ok || !payload.success || !payload.data?.url) {
+          throw new Error(
+            payload.error || `Gagal mengunggah foto "${file.name}".`
+          );
+        }
+
+        newlyUploadedUrls.push(payload.data.url);
+      }
+
+      if (newlyUploadedUrls.length > 0) {
+        setUploadedPhotos((prev) => [...prev, ...newlyUploadedUrls]);
+        toast.success(
+          newlyUploadedUrls.length === 1
+            ? "Foto berhasil diunggah ke bucket penyimpanan."
+            : `${newlyUploadedUrls.length} foto berhasil diunggah ke bucket penyimpanan.`
+        );
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal mengunggah foto progres.";
+      setValidationError(msg);
+      toast.error(msg);
+    } finally {
+      setIsUploadingPhotos(false);
+    }
   };
 
   const handleRemovePhoto = (index: number) => {
@@ -208,15 +285,18 @@ export function TugasWrapper({
   };
 
   const handleSaveProgress = async (completeStage: boolean) => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || isUploadingPhotos) return;
 
     setValidationError(null);
     setSuccessMessage(null);
 
+    const existingPhotosInStage = currentStageObj?.savedPhotosCount ?? 0;
+    const totalPhotosAfterSave = existingPhotosInStage + uploadedPhotos.length;
+
     if (
       completeStage &&
       currentStageObj?.wajib_foto &&
-      uploadedPhotos.length === 0
+      totalPhotosAfterSave === 0
     ) {
       setValidationError(
         "Tahap ini wajib foto (FR-18). Unggah minimal satu foto sebelum menandai selesai."
@@ -231,6 +311,9 @@ export function TugasWrapper({
 
     setIsSubmitting(true);
 
+    const photosToAttach =
+      updateType === "tahap" ? uploadedPhotos : undefined;
+
     const updateRes = await addProgressUpdateAction({
       tahapPesananId: selectedStageId,
       jenis:
@@ -239,7 +322,7 @@ export function TugasWrapper({
           : JenisPembaruan.informasional,
       catatan: notes.trim(),
       dibuatOlehId: 2,
-      fotoUrls: uploadedPhotos,
+      fotoUrls: photosToAttach,
     });
 
     if (!updateRes.success) {
@@ -265,24 +348,31 @@ export function TugasWrapper({
       ? `Tahap "${currentStageObj?.nama}" berhasil diselesaikan dan dicatat ke linimasa.`
       : "Pembaruan berhasil disimpan dan akan tampil di linimasa pelanggan.";
 
+    const addedPhotoCount = photosToAttach?.length ?? 0;
+    setUploadedPhotos([]);
+    setNotes("");
     setSuccessMessage(msg);
     toast.success(msg);
 
-    if (completeStage) {
-      setActiveOrders((prev) =>
-        prev.map((ord) => {
-          if (ord.kode === selectedOrder.kode) {
-            return {
-              ...ord,
-              tahapan: ord.tahapan.map((t) =>
-                t.id === selectedStageId ? { ...t, status: "selesai" } : t
-              ),
-            };
-          }
-          return ord;
-        })
-      );
-    }
+    setActiveOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.kode === selectedOrder.kode) {
+          return {
+            ...ord,
+            tahapan: ord.tahapan.map((t) =>
+              t.id === selectedStageId
+                ? {
+                    ...t,
+                    status: completeStage ? "selesai" : t.status,
+                    savedPhotosCount: t.savedPhotosCount + addedPhotoCount,
+                  }
+                : t
+            ),
+          };
+        }
+        return ord;
+      })
+    );
 
     setTimeout(() => setSuccessMessage(null), 4000);
   };
@@ -635,32 +725,100 @@ export function TugasWrapper({
                   {/* Upload Foto */}
                   {updateType === "tahap" && (
                     <div className="space-y-3 text-xs">
-                      <Label className="text-xs font-semibold">
-                        Foto Progres ({uploadedPhotos.length} terunggah)
-                      </Label>
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="text-xs font-semibold">
+                          Foto Progres ({uploadedPhotos.length} siap disimpan)
+                        </Label>
+                        {currentStageObj &&
+                          currentStageObj.savedPhotosCount > 0 && (
+                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                              Sudah ada {currentStageObj.savedPhotosCount} foto
+                              pada tahap ini
+                            </span>
+                          )}
+                      </div>
+
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                        className="sr-only"
+                        disabled={isUploadingPhotos || isSubmitting}
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files.length > 0) {
+                            void handleUploadFiles(e.target.files);
+                          }
+                          e.target.value = "";
+                        }}
+                      />
 
                       <button
                         type="button"
-                        onClick={handleSimulateUpload}
-                        className="w-full border-2 border-dashed border-border hover:border-primary rounded-lg p-6 text-center cursor-pointer transition-colors bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        disabled={isUploadingPhotos || isSubmitting}
+                        onClick={() => fileInputRef.current?.click()}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (!isUploadingPhotos && !isSubmitting) {
+                            setIsDraggingOver(true);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          e.preventDefault();
+                          setIsDraggingOver(false);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDraggingOver(false);
+                          if (
+                            !isUploadingPhotos &&
+                            !isSubmitting &&
+                            e.dataTransfer.files.length > 0
+                          ) {
+                            void handleUploadFiles(e.dataTransfer.files);
+                          }
+                        }}
+                        className={`w-full border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed ${
+                          isDraggingOver
+                            ? "border-primary bg-primary/10"
+                            : "border-border hover:border-primary bg-muted/30"
+                        }`}
                       >
-                        <UploadCloud
-                          className="size-8 mx-auto text-muted-foreground mb-2"
-                          aria-hidden="true"
-                        />
-                        <p className="font-semibold text-foreground">
-                          Tarik foto ke sini atau pilih berkas
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-1">
-                          Format: JPG, PNG, WebP. Maksimal 5 MB per foto.
-                        </p>
+                        {isUploadingPhotos ? (
+                          <>
+                            <Loader2
+                              className="size-8 mx-auto text-primary animate-spin mb-2"
+                              aria-hidden="true"
+                            />
+                            <p className="font-semibold text-foreground">
+                              Mengunggah foto ke bucket penyimpanan...
+                            </p>
+                            <p className="text-[11px] text-muted-foreground mt-1">
+                              Mohon tunggu sebentar hingga proses unggah selesai.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud
+                              className="size-8 mx-auto text-muted-foreground mb-2"
+                              aria-hidden="true"
+                            />
+                            <p className="font-semibold text-foreground">
+                              Tarik foto ke sini atau pilih berkas
+                            </p>
+                            <p className="text-[11px] text-muted-foreground mt-1">
+                              Format: JPG, PNG, WebP. Maksimal 5 MB per foto
+                              (disimpan ke bucket Supabase).
+                            </p>
+                          </>
+                        )}
                       </button>
 
                       {uploadedPhotos.length > 0 && (
                         <div className="flex flex-wrap gap-3 pt-1">
                           {uploadedPhotos.map((url, i) => (
                             <div
-                              key={i}
+                              key={`${url}-${i}`}
                               className="relative size-20 rounded-lg overflow-hidden border border-border group bg-muted"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -684,27 +842,28 @@ export function TugasWrapper({
                         </div>
                       )}
 
-                      {validationError && (
-                        <Alert variant="destructive">
-                          <AlertCircle className="size-4" />
-                          <AlertDescription className="text-xs">
-                            {validationError}
-                          </AlertDescription>
-                        </Alert>
-                      )}
-
                       {currentStageObj?.wajib_foto &&
                         uploadedPhotos.length === 0 &&
+                        currentStageObj.savedPhotosCount === 0 &&
                         !validationError && (
                           <Alert className="border-dashed border-amber-300 dark:border-amber-800/80 bg-amber-50/60 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300">
                             <Info className="size-4 text-amber-600 dark:text-amber-400" />
                             <AlertDescription className="text-[11px] text-current">
-                              Tahap ini wajib foto. Unggah minimal satu foto sebelum
-                              menandai selesai.
+                              Tahap ini wajib foto. Unggah minimal satu foto
+                              sebelum menandai selesai.
                             </AlertDescription>
                           </Alert>
                         )}
                     </div>
+                  )}
+
+                  {validationError && (
+                    <Alert variant="destructive">
+                      <AlertCircle className="size-4" />
+                      <AlertDescription className="text-xs">
+                        {validationError}
+                      </AlertDescription>
+                    </Alert>
                   )}
 
                   <Separator />
@@ -712,19 +871,21 @@ export function TugasWrapper({
                   <div className="flex flex-wrap items-center gap-3">
                     <Button
                       type="button"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || isUploadingPhotos}
                       onClick={() => handleSaveProgress(false)}
                       variant="outline"
                       size="sm"
                       className="text-xs"
                     >
-                      <span>Simpan pembaruan</span>
+                      <span>
+                        {isSubmitting ? "Menyimpan..." : "Simpan pembaruan"}
+                      </span>
                     </Button>
 
                     {updateType === "tahap" && (
                       <Button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || isUploadingPhotos}
                         onClick={() => handleSaveProgress(true)}
                         size="sm"
                         className="text-xs font-semibold"
